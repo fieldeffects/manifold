@@ -1,6 +1,6 @@
-/* vaxscm.c - parser for the vaxscm manifest grammar (SPEC.md section 4). */
+/* manifoldscm.c - parser for the manifoldscm manifest grammar (SPEC.md section 4). */
 
-#include "vax.h"
+#include "manifold.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -31,12 +31,12 @@ static int perr(P *p, const char *fmt, ...) {
     return -1;
 }
 
-static VaxNode *node_new(P *p, VaxKind kind) {
-    if (p->nodes >= VAX_MAX_NODES) {
-        perr(p, "too many nodes (limit %u)", VAX_MAX_NODES);
+static ManifoldNode *node_new(P *p, ManifoldKind kind) {
+    if (p->nodes >= MANIFOLD_MAX_NODES) {
+        perr(p, "too many nodes (limit %u)", MANIFOLD_MAX_NODES);
         return nullptr;
     }
-    VaxNode *n = calloc(1, sizeof *n);
+    ManifoldNode *n = calloc(1, sizeof *n);
     if (!n) {
         perr(p, "out of memory");
         return nullptr;
@@ -47,10 +47,10 @@ static VaxNode *node_new(P *p, VaxKind kind) {
     return n;
 }
 
-static int list_push(P *p, VaxNode *parent, VaxNode *child) {
+static int list_push(P *p, ManifoldNode *parent, ManifoldNode *child) {
     if (parent->count == parent->cap) {
         size_t ncap = parent->cap ? parent->cap * 2 : 8;
-        VaxNode **ni = realloc(parent->items, ncap * sizeof *ni);
+        ManifoldNode **ni = realloc(parent->items, ncap * sizeof *ni);
         if (!ni)
             return perr(p, "out of memory");
         parent->items = ni;
@@ -84,16 +84,16 @@ static void skip_ws(P *p) {
     }
 }
 
-static int parse_datum(P *p, VaxNode **out);
+static int parse_datum(P *p, ManifoldNode **out);
 
-static int parse_list(P *p, VaxNode **out) {
-    VaxNode *n = node_new(p, VAX_LIST);
+static int parse_list(P *p, ManifoldNode **out) {
+    ManifoldNode *n = node_new(p, MANIFOLD_LIST);
     if (!n)
         return -1;
     p->pos++; /* consume '(' */
-    if (++p->depth > VAX_MAX_DEPTH) {
+    if (++p->depth > MANIFOLD_MAX_DEPTH) {
         p->depth--;
-        perr(p, "nesting deeper than %u", VAX_MAX_DEPTH);
+        perr(p, "nesting deeper than %u", MANIFOLD_MAX_DEPTH);
         return -1;
     }
     for (;;) {
@@ -106,7 +106,7 @@ static int parse_list(P *p, VaxNode **out) {
             p->pos++;
             break;
         }
-        VaxNode *child = nullptr;
+        ManifoldNode *child = nullptr;
         if (parse_datum(p, &child) != 0)
             return -1;
         if (list_push(p, n, child) != 0)
@@ -117,8 +117,8 @@ static int parse_list(P *p, VaxNode **out) {
     return 0;
 }
 
-static int parse_string(P *p, VaxNode **out) {
-    VaxNode *n = node_new(p, VAX_STRING);
+static int parse_string(P *p, ManifoldNode **out) {
+    ManifoldNode *n = node_new(p, MANIFOLD_STRING);
     if (!n)
         return -1;
     p->pos++; /* consume '"' */
@@ -156,9 +156,9 @@ static int parse_string(P *p, VaxNode **out) {
                 return -1;
             }
         }
-        if (len + 1 >= VAX_MAX_STRING) {
+        if (len + 1 >= MANIFOLD_MAX_STRING) {
             free(buf);
-            perr(p, "string longer than %u chars", VAX_MAX_STRING);
+            perr(p, "string longer than %u chars", MANIFOLD_MAX_STRING);
             return -1;
         }
         if (len + 1 >= cap) {
@@ -191,7 +191,7 @@ static bool token_is_number_start(const char *src, size_t len, size_t pos) {
            (c == '-' && pos + 1 < len && src[pos + 1] >= '0' && src[pos + 1] <= '9');
 }
 
-static int parse_atom(P *p, VaxNode **out) {
+static int parse_atom(P *p, ManifoldNode **out) {
     size_t start = p->pos;
     while (p->pos < p->len && !is_delim(p->src[p->pos]))
         p->pos++;
@@ -221,7 +221,7 @@ static int parse_atom(P *p, VaxNode **out) {
         if (digits == 0 || i != tlen)
             return perr(p, "malformed number '%.*s'", (int)tlen, tok);
 
-        VaxNode *n = node_new(p, is_real ? VAX_REAL : VAX_INT);
+        ManifoldNode *n = node_new(p, is_real ? MANIFOLD_REAL : MANIFOLD_INT);
         if (!n)
             return -1;
         char *tmp = strndup(tok, tlen);
@@ -245,7 +245,7 @@ static int parse_atom(P *p, VaxNode **out) {
         return 0;
     }
 
-    VaxNode *n = node_new(p, VAX_SYMBOL);
+    ManifoldNode *n = node_new(p, MANIFOLD_SYMBOL);
     if (!n)
         return -1;
     n->text = strndup(tok, tlen);
@@ -257,7 +257,7 @@ static int parse_atom(P *p, VaxNode **out) {
     return 0;
 }
 
-static int parse_datum(P *p, VaxNode **out) {
+static int parse_datum(P *p, ManifoldNode **out) {
     skip_ws(p);
     if (p->pos >= p->len) {
         perr(p, "unexpected end of input");
@@ -275,11 +275,11 @@ static int parse_datum(P *p, VaxNode **out) {
     return parse_atom(p, out);
 }
 
-VaxDoc vaxscm_parse(const char *src, size_t len) {
-    VaxDoc doc = {nullptr, nullptr, 0};
+ManifoldDoc manifoldscm_parse(const char *src, size_t len) {
+    ManifoldDoc doc = {nullptr, nullptr, 0};
     P p = {.src = src, .len = len, .pos = 0, .line = 1, .depth = 0, .nodes = 0,
            .error = nullptr, .err_line = 0};
-    if (len > VAX_MAX_MANIFEST) {
+    if (len > MANIFOLD_MAX_MANIFEST) {
         doc.error = strdup("manifest exceeds 64 MiB limit");
         doc.err_line = 1;
         return doc;
@@ -298,8 +298,8 @@ VaxDoc vaxscm_parse(const char *src, size_t len) {
     return doc;
 }
 
-VaxDoc vaxscm_parse_file(const char *path) {
-    VaxDoc doc = {nullptr, nullptr, 0};
+ManifoldDoc manifoldscm_parse_file(const char *path) {
+    ManifoldDoc doc = {nullptr, nullptr, 0};
     FILE *f = fopen(path, "rb");
     if (!f) {
         doc.error = strdup("cannot open file");
@@ -311,7 +311,7 @@ VaxDoc vaxscm_parse_file(const char *path) {
         return doc;
     }
     long sz = ftell(f);
-    if (sz < 0 || (unsigned long)sz > VAX_MAX_MANIFEST) {
+    if (sz < 0 || (unsigned long)sz > MANIFOLD_MAX_MANIFEST) {
         fclose(f);
         doc.error = strdup("manifest exceeds 64 MiB limit");
         return doc;
@@ -330,12 +330,12 @@ VaxDoc vaxscm_parse_file(const char *path) {
         return doc;
     }
     fclose(f);
-    doc = vaxscm_parse(buf, (size_t)sz);
+    doc = manifoldscm_parse(buf, (size_t)sz);
     free(buf);
     return doc;
 }
 
-static void node_free(VaxNode *n) {
+static void node_free(ManifoldNode *n) {
     if (!n)
         return;
     for (size_t i = 0; i < n->count; i++)
@@ -345,7 +345,7 @@ static void node_free(VaxNode *n) {
     free(n);
 }
 
-void vax_doc_free(VaxDoc doc) {
+void manifold_doc_free(ManifoldDoc doc) {
     node_free(doc.root);
     free(doc.error);
 }
